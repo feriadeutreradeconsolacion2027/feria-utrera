@@ -471,6 +471,7 @@ html[data-tema="noche"] [class*="sorteo"] li {
         <li><a href="#promociona">🎡 Promociona tu Puesto</a></li>
         <li><a href="#redes">📱 Redes Sociales</a></li>
         <li><a href="#contacto">📩 Contacto</a></li>
+        <li><a href="#clasificacion" onclick="mostrarClasificacion(event)">🏆 Clasificación</a></li>
         <li>
             <button type="button" id="boton-tema" class="btn-tema" aria-label="Cambiar color de la web">
                 🎨 Color: Albero
@@ -542,148 +543,274 @@ html[data-tema="noche"] [class*="sorteo"] li {
             ▶️ Empezar Juego
         </button>
     </div>
+<section id="clasificacion" style="display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(86vw, 390px); min-height: 460px; max-height: 85vh; overflow-y: auto; z-index: 9999; background: linear-gradient(135deg, #e74c3c, #f1c40f, #2ecc71, #e74c3c); background-size: 300% 300%; animation: cambioFondoSorteos 5s ease-in-out infinite; color: #ffffff; padding: 26px 20px; border-radius: 4px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45); border: 3px solid #ffffff; box-sizing: border-box; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);">
+    <button type="button" id="cerrar-clasificacion" onclick="ocultarClasificacion()" aria-label="Cerrar clasificación" style="position: absolute; top: 10px; right: 10px; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.28); color: #ffffff; border: 2px solid #ffffff; border-radius: 4px; font-size: 20px; font-weight: bold; line-height: 1; cursor: pointer;">
+        ✕
+    </button>
+    <h2 style="color: #ffffff; text-align: center; margin: 4px 0 10px; padding: 0 38px; font-size: 21px;">🏆 Clasificación del Minijuego</h2>
+    <p style="text-align: center; font-size: 13px; margin: 0 0 18px; padding-bottom: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.45);">
+        Las mejores puntuaciones caducan automáticamente a los <strong id="dias-clasificacion">7</strong> días.
+    </p>
+    <ol id="lista-clasificacion" style="width: 100%; margin: 0 auto; padding-left: 24px; text-align: left; line-height: 2.15; font-size: 17px;"></ol>
+</section>
 
     <!-- LÓGICA DEL JUEGO -->
     <script>
-        let puntos = 0;
-        let tiempo = 30;
-        let intervaloTiempo;
-        let intervaloObjetos;
-        let jugando = false;
+      let puntos = 0;
+let tiempo = 30;
+let intervaloTiempo;
+let intervaloObjetos;
+let jugando = false;
 
-        // Atracciones (+9 pts), tique bonus (+20 pts) y calavera (-4 pts)
-        const atraccionesImgs = [
-            'supergoofy2026.jpeg',
-            'thebull22026.jpeg',
-            'lacarcel2026.jpeg',
-            'superollaxxl2026.jpeg'
-        ];
-        const imagenBonus = '+20 pts.png';
-        const iconoCalavera = '💀';
+const DIAS_CADUCIDAD = 7;
+const MAX_CLASIFICACION = 5;
+const CLAVE_CLASIFICACION = 'feria_clasificacion_v1';
 
-        // Probabilidad muy baja para el tique bonus (0.06 = 6%)
-        const probabilidadBonus = 0.06;
-        // Probabilidad de calavera entre el resto de apariciones (0.25 = 25%)
-        const probabilidadCalavera = 0.25;
+const spanDiasClasificacion = document.getElementById('dias-clasificacion');
+if (spanDiasClasificacion) {
+    spanDiasClasificacion.textContent = DIAS_CADUCIDAD;
+}
 
-        function empezarJuego() {
-            if (jugando) return;
-            
-            jugando = true;
-            puntos = 0;
-            tiempo = 30;
-            document.getElementById('puntos-juego').innerText = puntos;
-            document.getElementById('tiempo-juego').innerText = tiempo;
-            document.getElementById('tablero-juego').innerHTML = '';
-            document.getElementById('btn-juego').style.display = 'none';
+function cargarClasificacion() {
+    const ahora = Date.now();
+    let lista = [];
 
-            // Contador de tiempo
-            intervaloTiempo = setInterval(() => {
-                tiempo--;
-                document.getElementById('tiempo-juego').innerText = tiempo;
-                if (tiempo <= 0) {
-                    terminarJuego();
-                }
-            }, 1000);
-
-            // Generador de objetos
-            intervaloObjetos = setInterval(crearObjeto, 600);
+    try {
+        const raw = JSON.parse(localStorage.getItem(CLAVE_CLASIFICACION) || '[]');
+        if (Array.isArray(raw)) {
+            lista = raw.filter(item =>
+                item &&
+                typeof item.puntos === 'number' &&
+                item.puntos > 0 &&
+                typeof item.expira === 'number' &&
+                item.expira > ahora
+            );
         }
+    } catch (e) {
+        lista = [];
+    }
 
-        function crearObjeto() {
-            if (!jugando) return;
+    lista.sort((a, b) => b.puntos - a.puntos);
+    lista = lista.slice(0, MAX_CLASIFICACION);
+    localStorage.setItem(CLAVE_CLASIFICACION, JSON.stringify(lista));
+    return lista;
+}
 
-            const tablero = document.getElementById('tablero-juego');
-            const tirada = Math.random();
-            let objeto;
-            let valorPuntos = 9;
-            let ancho = 68;
-            let alto = 68;
+let clasificacion = cargarClasificacion();
+let recordPuntos = clasificacion.length > 0 ? clasificacion[0].puntos : 0;
+let recordUsuario = clasificacion.length > 0 ? clasificacion[0].usuario : 'Sin récord';
 
-            if (tirada < probabilidadBonus) {
-                valorPuntos = 20;
-                ancho = 82;
-                alto = 46;
-                objeto = document.createElement('img');
-                objeto.src = encodeURI(imagenBonus);
-                objeto.alt = 'Tique +20 puntos';
-                objeto.style.width = ancho + 'px';
-                objeto.style.height = alto + 'px';
-                objeto.style.objectFit = 'contain';
-                objeto.style.borderRadius = '6px';
-                objeto.style.boxShadow = '0 0 10px rgba(241, 196, 15, 0.9)';
-            } else if (tirada < probabilidadBonus + probabilidadCalavera) {
-                valorPuntos = -4;
-                ancho = 42;
-                alto = 42;
-                objeto = document.createElement('div');
-                objeto.innerText = iconoCalavera;
-                objeto.style.fontSize = '35px';
-            } else {
-                valorPuntos = 9;
-                ancho = 68;
-                alto = 68;
-                const rutaAtraccion = atraccionesImgs[Math.floor(Math.random() * atraccionesImgs.length)];
-                objeto = document.createElement('img');
-                objeto.src = encodeURI(rutaAtraccion);
-                objeto.alt = 'Atracción de feria';
-                objeto.style.width = ancho + 'px';
-                objeto.style.height = alto + 'px';
-                objeto.style.objectFit = 'cover';
-                objeto.style.borderRadius = '8px';
-                objeto.style.boxShadow = '0 2px 6px rgba(0, 0, 0, 0.25)';
-            }
+const spanRecordPuntos = document.getElementById('record-puntos');
+const spanRecordUsuario = document.getElementById('record-usuario');
+const listaClasificacionEl = document.getElementById('lista-clasificacion');
 
-            // Estilos del objeto
-            objeto.style.position = 'absolute';
-            objeto.style.cursor = 'pointer';
-            objeto.style.userSelect = 'none';
-            objeto.draggable = false;
+function pintarClasificacion() {
+    recordPuntos = clasificacion.length > 0 ? clasificacion[0].puntos : 0;
+    recordUsuario = clasificacion.length > 0 ? clasificacion[0].usuario : 'Sin récord';
 
-            // Posición aleatoria dentro del tablero
-            const maxX = Math.max(10, tablero.clientWidth - ancho - 10);
-            const maxY = Math.max(10, tablero.clientHeight - alto - 10);
-            objeto.style.left = Math.random() * maxX + 'px';
-            objeto.style.top = Math.random() * maxY + 'px';
+    localStorage.setItem('feria_record_puntos', recordPuntos);
+    localStorage.setItem('feria_record_usuario', recordUsuario);
 
-            // Evento al hacer clic/tocar
-            objeto.onclick = function() {
-                if (!jugando) return;
-                puntos = Math.max(0, puntos + valorPuntos);
-                document.getElementById('puntos-juego').innerText = puntos;
-                if (tablero.contains(objeto)) {
-                    tablero.removeChild(objeto);
-                }
-            };
+    if (spanRecordPuntos) spanRecordPuntos.textContent = recordPuntos;
+    if (spanRecordUsuario) spanRecordUsuario.textContent = recordUsuario;
 
-            tablero.appendChild(objeto);
+    if (!listaClasificacionEl) return;
+    listaClasificacionEl.innerHTML = '';
 
-            // El objeto desaparece tras 1.2 segundos si no se toca
-            setTimeout(() => {
-                if (tablero.contains(objeto)) {
-                    tablero.removeChild(objeto);
-                }
-            }, 1200);
+    if (clasificacion.length === 0) {
+        const li = document.createElement('li');
+        li.style.listStyle = 'none';
+        li.style.textAlign = 'center';
+        li.textContent = 'Todavía no hay puntuaciones registradas. ¡Sé el primero!';
+        listaClasificacionEl.appendChild(li);
+        return;
+    }
+
+    clasificacion.forEach((entrada, indice) => {
+        const li = document.createElement('li');
+        const medalla = indice === 0 ? '🥇 ' : indice === 1 ? '🥈 ' : indice === 2 ? '🥉 ' : '';
+        li.innerHTML = `${medalla}<strong>${entrada.puntos} pts</strong> — ${entrada.usuario}`;
+        listaClasificacionEl.appendChild(li);
+    });
+}
+
+pintarClasificacion();
+
+const atraccionesImgs = [
+    'supergoofy2026.jpeg',
+    'thebull22026.jpeg',
+    'lacarcel2026.jpeg',
+    'superollaxxl2026.jpeg'
+];
+const imagenBonus = '+100pts.png';
+const iconoCalavera = '💀';
+
+const probabilidadBonus = 0.01;
+const probabilidadCalavera = 0.25;
+
+function empezarJuego() {
+    if (jugando) return;
+
+    jugando = true;
+    puntos = 0;
+    tiempo = 30;
+    document.getElementById('puntos-juego').innerText = puntos;
+    document.getElementById('tiempo-juego').innerText = tiempo;
+    document.getElementById('tablero-juego').innerHTML = '';
+    document.getElementById('btn-juego').style.display = 'none';
+
+    intervaloTiempo = setInterval(() => {
+        tiempo--;
+        document.getElementById('tiempo-juego').innerText = tiempo;
+        if (tiempo <= 0) {
+            terminarJuego();
         }
+    }, 1000);
 
-        function terminarJuego() {
-            jugando = false;
-            clearInterval(intervaloTiempo);
-            clearInterval(intervaloObjetos);
+    intervaloObjetos = setInterval(crearObjeto, 600);
+}
 
-            const tablero = document.getElementById('tablero-juego');
-            tablero.innerHTML = `
-                <div style="margin-top: 100px;">
-                    <h3 style="color: #27ae60; margin: 0;">🎉 ¡Juego Terminado!</h3>
-                    <p style="font-size: 18px; margin: 10px 0;">Puntuación final: <strong>${puntos} puntos</strong></p>
-                </div>
-            `;
-            
-            const btn = document.getElementById('btn-juego');
-            btn.innerText = '🔄 Jugar de nuevo';
-            btn.style.display = 'inline-block';
+function crearObjeto() {
+    if (!jugando) return;
+
+    const tablero = document.getElementById('tablero-juego');
+    const tirada = Math.random();
+    let objeto;
+    let valorPuntos = 12;
+    let ancho = 68;
+    let alto = 68;
+
+    if (tirada < probabilidadBonus) {
+        valorPuntos = 100;
+        ancho = 82;
+        alto = 46;
+        objeto = document.createElement('img');
+        objeto.src = encodeURI(imagenBonus);
+        objeto.alt = 'Tique +100 puntos';
+        objeto.style.width = ancho + 'px';
+        objeto.style.height = alto + 'px';
+        objeto.style.objectFit = 'contain';
+        objeto.style.borderRadius = '6px';
+        objeto.style.boxShadow = '0 0 10px rgba(241, 196, 15, 0.9)';
+    } else if (tirada < probabilidadBonus + probabilidadCalavera) {
+        valorPuntos = -20;
+        ancho = 42;
+        alto = 42;
+        objeto = document.createElement('div');
+        objeto.innerText = iconoCalavera;
+        objeto.style.fontSize = '35px';
+    } else {
+        valorPuntos = 12;
+        ancho = 68;
+        alto = 68;
+        const rutaAtraccion = atraccionesImgs[Math.floor(Math.random() * atraccionesImgs.length)];
+        objeto = document.createElement('img');
+        objeto.src = encodeURI(rutaAtraccion);
+        objeto.alt = 'Atracción de feria';
+        objeto.style.width = ancho + 'px';
+        objeto.style.height = alto + 'px';
+        objeto.style.objectFit = 'cover';
+        objeto.style.borderRadius = '8px';
+        objeto.style.boxShadow = '0 2px 6px rgba(0, 0, 0, 0.25)';
+    }
+
+    objeto.style.position = 'absolute';
+    objeto.style.cursor = 'pointer';
+    objeto.style.userSelect = 'none';
+    objeto.draggable = false;
+
+    const maxX = Math.max(10, tablero.clientWidth - ancho - 10);
+    const maxY = Math.max(10, tablero.clientHeight - alto - 10);
+    objeto.style.left = Math.random() * maxX + 'px';
+    objeto.style.top = Math.random() * maxY + 'px';
+
+    objeto.onclick = function() {
+        if (!jugando) return;
+        puntos = Math.max(0, puntos + valorPuntos);
+        document.getElementById('puntos-juego').innerText = puntos;
+        if (tablero.contains(objeto)) {
+            tablero.removeChild(objeto);
         }
-    </script>
+    };
+
+    tablero.appendChild(objeto);
+
+    setTimeout(() => {
+        if (tablero.contains(objeto)) {
+            tablero.removeChild(objeto);
+        }
+    }, 1200);
+}
+
+function terminarJuego() {
+    jugando = false;
+    clearInterval(intervaloTiempo);
+    clearInterval(intervaloObjetos);
+    comprobarRecord(puntos);
+
+    const tablero = document.getElementById('tablero-juego');
+    tablero.innerHTML = `
+        <div style="margin-top: 100px;">
+            <h3 style="color: #27ae60; margin: 0;">🎉 ¡Juego Terminado!</h3>
+            <p style="font-size: 18px; margin: 10px 0;">Puntuación final: <strong>${puntos} puntos</strong></p>
+        </div>
+    `;
+
+    const btn = document.getElementById('btn-juego');
+    btn.innerText = '🔄 Jugar de nuevo';
+    btn.style.display = 'inline-block';
+}
+
+function comprobarRecord(puntosFinales) {
+    clasificacion = cargarClasificacion();
+    const entraEnTop =
+        puntosFinales > 0 &&
+        (clasificacion.length < MAX_CLASIFICACION ||
+            puntosFinales > clasificacion[clasificacion.length - 1].puntos);
+
+    if (!entraEnTop) {
+        pintarClasificacion();
+        return;
+    }
+
+    let ig = prompt('¡Nueva puntuación en la clasificación (' + puntosFinales + ' pts)! Escribe tu @usuario de Instagram:') || 'Anónimo';
+    ig = ig.trim();
+    if (ig && !ig.startsWith('@')) {
+        ig = '@' + ig;
+    }
+
+    const expiraEn = Date.now() + (DIAS_CADUCIDAD * 24 * 60 * 60 * 1000);
+    clasificacion.push({
+        puntos: puntosFinales,
+        usuario: ig || 'Anónimo',
+        expira: expiraEn
+    });
+
+    clasificacion.sort((a, b) => b.puntos - a.puntos);
+    clasificacion = clasificacion.slice(0, MAX_CLASIFICACION);
+    localStorage.setItem(CLAVE_CLASIFICACION, JSON.stringify(clasificacion));
+
+    pintarClasificacion();
+} function mostrarClasificacion(evento) {
+    if (evento) evento.preventDefault();
+    clasificacion = cargarClasificacion();
+    pintarClasificacion();
+
+    const seccion = document.getElementById('clasificacion');
+    if (!seccion) return;
+
+    seccion.style.display = 'block';
+    seccion.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function ocultarClasificacion() {
+    const seccion = document.getElementById('clasificacion');
+    if (seccion) {
+        seccion.style.display = 'none';
+    }
+}
+</script>
+       
 
 
    <!-- SECCIÓN DE SORTEOS -->
@@ -703,7 +830,7 @@ html[data-tema="noche"] [class*="sorteo"] li {
 
         <!-- Sorteo 2: la nueva super olla xxxl  -->
         <div class="tarjeta-sorteo">
-            <h3>🏆 Sorteo Reciente: Super Olla</h3>
+            <h3>🏆 Sorteo Reciente: Super Olla xxxl</h3>
             <img src="superolla.png" alt="Sorteo Super Olla" class="imagen-sorteo">
             <p><strong>Estado:</strong> Finalizado ✅</p>
             <p>🎉 <strong>Ganador/a:</strong> [ luciarm312, esroenc, juanillo.ramirezz, davidmaya9, haynarag2023, ]</p>
@@ -713,7 +840,7 @@ html[data-tema="noche"] [class*="sorteo"] li {
         <!-- Futuro Sorteo -->
         <div class="tarjeta-sorteo">
             <h3>🔮 Próximo Sorteo</h3>
-            <p><strong>Estado:</strong> Muy pronto... 👀 💃 ⌛</p>
+            <p><strong>Estado:</strong> NO CONFIRMADO AÚN PARA 2027 ⌛</p>
             <p>¡Estamos preparando nuevos sorteos exclusivos para nuestros seguidores!</p>
             <p>👉 <strong>¿Cómo participar?</strong> Síguenos en Instagram y TikTok para enterarte el primero cuando lo publiquemos.</p>
         </div>
