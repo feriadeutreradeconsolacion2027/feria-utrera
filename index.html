@@ -554,9 +554,9 @@ html[data-tema="noche"] [class*="sorteo"] li {
     <ol id="lista-clasificacion" style="width: 100%; margin: 0 auto; padding-left: 24px; text-align: left; line-height: 2.15; font-size: 17px;"></ol>
 </section>
 
-    <!-- LÓGICA DEL JUEGO -->
-    <script>
-      let puntos = 0;
+ <!-- LÓGICA DEL JUEGO -->
+<script>
+let puntos = 0;
 let tiempo = 30;
 let intervaloTiempo;
 let intervaloObjetos;
@@ -571,40 +571,49 @@ if (spanDiasClasificacion) {
     spanDiasClasificacion.textContent = DIAS_CADUCIDAD;
 }
 
-function cargarClasificacion() {
-    const ahora = Date.now();
-    let lista = [];
-
-    try {
-        const raw = JSON.parse(localStorage.getItem(CLAVE_CLASIFICACION) || '[]');
-        if (Array.isArray(raw)) {
-            lista = raw.filter(item =>
-                item &&
-                typeof item.puntos === 'number' &&
-                item.puntos > 0 &&
-                typeof item.expira === 'number' &&
-                item.expira > ahora
-            );
-        }
-    } catch (e) {
-        lista = [];
-    }
-
-    lista.sort((a, b) => b.puntos - a.puntos);
-    lista = lista.slice(0, MAX_CLASIFICACION);
-    localStorage.setItem(CLAVE_CLASIFICACION, JSON.stringify(lista));
-    return lista;
-}
-
-let clasificacion = cargarClasificacion();
-let recordPuntos = clasificacion.length > 0 ? clasificacion[0].puntos : 0;
-let recordUsuario = clasificacion.length > 0 ? clasificacion[0].usuario : 'Sin récord';
-
 const spanRecordPuntos = document.getElementById('record-puntos');
 const spanRecordUsuario = document.getElementById('record-usuario');
 const listaClasificacionEl = document.getElementById('lista-clasificacion');
 
+let clasificacion = [];
+let recordPuntos = 0;
+let recordUsuario = 'Sin récord';
+
+function filtrarYOrdenarClasificacion(entradas) {
+    const ahora = Date.now();
+    let lista = [];
+
+    if (Array.isArray(entradas)) {
+        lista = entradas.filter(item =>
+            item &&
+            typeof item.puntos === 'number' &&
+            item.puntos > 0 &&
+            typeof item.expira === 'number' &&
+            item.expira > ahora
+        ).map(item => ({
+            puntos: item.puntos,
+            usuario: item.usuario || 'Anónimo',
+            expira: item.expira
+        }));
+    }
+
+    lista.sort((a, b) => b.puntos - a.puntos);
+    return lista.slice(0, MAX_CLASIFICACION);
+}
+
+function cargarClasificacionLocal() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CLAVE_CLASIFICACION) || '[]');
+        const limpia = filtrarYOrdenarClasificacion(raw);
+        localStorage.setItem(CLAVE_CLASIFICACION, JSON.stringify(limpia));
+        return limpia;
+    } catch (e) {
+        return [];
+    }
+}
+
 function pintarClasificacion() {
+    clasificacion = filtrarYOrdenarClasificacion(clasificacion);
     recordPuntos = clasificacion.length > 0 ? clasificacion[0].puntos : 0;
     recordUsuario = clasificacion.length > 0 ? clasificacion[0].usuario : 'Sin récord';
 
@@ -634,7 +643,20 @@ function pintarClasificacion() {
     });
 }
 
+// Carga inicial desde localStorage mientras conecta Firebase
+clasificacion = cargarClasificacionLocal();
 pintarClasificacion();
+
+// Recibe actualizaciones en tiempo real desde Firebase
+window.actualizarClasificacionDesdeFirebase = function(listaFirebase) {
+    clasificacion = filtrarYOrdenarClasificacion(listaFirebase);
+    localStorage.setItem(CLAVE_CLASIFICACION, JSON.stringify(clasificacion));
+    pintarClasificacion();
+};
+
+if (Array.isArray(window.__clasificacionFirebasePendiente)) {
+    window.actualizarClasificacionDesdeFirebase(window.__clasificacionFirebasePendiente);
+}
 
 const atraccionesImgs = [
     'supergoofy2026.jpeg',
@@ -762,7 +784,7 @@ function terminarJuego() {
 }
 
 function comprobarRecord(puntosFinales) {
-    clasificacion = cargarClasificacion();
+    clasificacion = filtrarYOrdenarClasificacion(clasificacion);
     const entraEnTop =
         puntosFinales > 0 &&
         (clasificacion.length < MAX_CLASIFICACION ||
@@ -779,21 +801,28 @@ function comprobarRecord(puntosFinales) {
         ig = '@' + ig;
     }
 
+    const usuarioFinal = ig || 'Anónimo';
     const expiraEn = Date.now() + (DIAS_CADUCIDAD * 24 * 60 * 60 * 1000);
-    clasificacion.push({
+
+    const nuevaEntrada = {
         puntos: puntosFinales,
-        usuario: ig || 'Anónimo',
-        expira: expiraEn
-    });
+        usuario: usuarioFinal,
+        expira: expiraEn,
+        fecha: Date.now()
+    };
 
-    clasificacion.sort((a, b) => b.puntos - a.puntos);
-    clasificacion = clasificacion.slice(0, MAX_CLASIFICACION);
+    clasificacion.push(nuevaEntrada);
+    clasificacion = filtrarYOrdenarClasificacion(clasificacion);
     localStorage.setItem(CLAVE_CLASIFICACION, JSON.stringify(clasificacion));
-
     pintarClasificacion();
-} function mostrarClasificacion(evento) {
+
+    if (typeof window.guardarPuntuacionFirebase === 'function') {
+        window.guardarPuntuacionFirebase(nuevaEntrada);
+    }
+}
+
+function mostrarClasificacion(evento) {
     if (evento) evento.preventDefault();
-    clasificacion = cargarClasificacion();
     pintarClasificacion();
 
     const seccion = document.getElementById('clasificacion');
@@ -811,9 +840,7 @@ function ocultarClasificacion() {
 }
 </script>
        
-
-
-   <!-- SECCIÓN DE SORTEOS -->
+<!-- SECCIÓN DE SORTEOS -->
 <div class="seccion-sorteos" id="sorteos">
     <h2>🎁 Zona de Sorteos Feria de Utrera</h2>
     <div class="bloques-sorteos">
@@ -1333,6 +1360,45 @@ function ocultarClasificacion() {
             aplicarTema(indiceActual);
         });
     </script>
+    <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getDatabase, ref, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBLhtCOTWPGd7L-rdXiOTJtUNLTT3T67xk",
+    authDomain: "feria-utrera-juego.firebaseapp.com",
+    databaseURL: "https://feria-utrera-juego-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "feria-utrera-juego",
+    storageBucket: "feria-utrera-juego.firebasestorage.app",
+    messagingSenderId: "815861085570",
+    appId: "1:815861085570:web:195947ca98b041b63ccb9b",
+    measurementId: "G-HB0MN8TWXZ"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const puntuacionesRef = ref(db, "puntuaciones");
+
+  window.guardarPuntuacionFirebase = function(entrada) {
+    push(puntuacionesRef, {
+      usuario: entrada.usuario,
+      puntos: Number(entrada.puntos),
+      expira: Number(entrada.expira),
+      fecha: entrada.fecha || Date.now()
+    });
+  };
+
+  onValue(puntuacionesRef, (snapshot) => {
+    const datos = snapshot.val();
+    const lista = datos ? Object.values(datos) : [];
+
+    if (typeof window.actualizarClasificacionDesdeFirebase === "function") {
+      window.actualizarClasificacionDesdeFirebase(lista);
+    } else {
+      window.__clasificacionFirebasePendiente = lista;
+    }
+  });
+</script>
 </body>
 </html>
 </body>
